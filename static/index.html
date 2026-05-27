@@ -1,0 +1,955 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Object Storage Migration</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:          #0b0f1a;
+      --surface:     #131929;
+      --surface2:    #1a2236;
+      --border:      #1e2d45;
+      --border2:     #263148;
+      --text:        #e2e8f0;
+      --muted:       #4e6280;
+      --muted2:      #64748b;
+      --accent-a:    #3b82f6;
+      --accent-b:    #10b981;
+      --grad:        linear-gradient(135deg, #3b82f6 0%, #6366f1 100%);
+      --danger:      #ef4444;
+      --warn:        #f59e0b;
+      --sidebar-w:   268px;
+    }
+
+    html, body { height: 100%; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── Top Bar ── */
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      padding: 0.85rem 1.25rem;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      flex-shrink: 0;
+      z-index: 10;
+    }
+    .topbar-icon {
+      width: 30px; height: 30px;
+      background: var(--grad);
+      border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1rem;
+    }
+    .topbar h1 {
+      font-size: 1rem;
+      font-weight: 700;
+      background: var(--grad);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .topbar-sub {
+      font-size: 0.75rem;
+      color: var(--muted2);
+      margin-left: auto;
+    }
+
+    /* ── App Layout ── */
+    .app {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    /* ── Sidebar ── */
+    .sidebar {
+      width: var(--sidebar-w);
+      min-width: var(--sidebar-w);
+      border-right: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .sidebar-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.9rem 1rem 0.7rem;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .sidebar-title {
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--muted2);
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+    }
+    .sidebar-badge {
+      background: var(--surface2);
+      border: 1px solid var(--border2);
+      color: var(--muted2);
+      font-size: 0.68rem;
+      font-weight: 700;
+      padding: 1px 7px;
+      border-radius: 999px;
+    }
+
+    .history-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 0.5rem 0;
+      scrollbar-width: thin;
+      scrollbar-color: var(--border2) transparent;
+    }
+    .history-list::-webkit-scrollbar { width: 3px; }
+    .history-list::-webkit-scrollbar-thumb { background: var(--border2); }
+
+    .empty-history {
+      padding: 2.5rem 1rem;
+      text-align: center;
+      font-size: 0.78rem;
+      color: var(--muted);
+      line-height: 1.6;
+    }
+    .empty-history-icon { font-size: 1.8rem; margin-bottom: 0.5rem; opacity: 0.3; }
+
+    /* ── History Item ── */
+    .hi {
+      padding: 0.7rem 1rem;
+      cursor: pointer;
+      border-bottom: 1px solid var(--border);
+      transition: background 0.15s;
+      position: relative;
+    }
+    .hi:last-child { border-bottom: none; }
+    .hi:hover { background: var(--surface2); }
+    .hi.selected {
+      background: rgba(99,102,241,0.08);
+      border-left: 2px solid #6366f1;
+      padding-left: calc(1rem - 2px);
+    }
+
+    .hi-top {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+      margin-bottom: 0.35rem;
+    }
+    .hi-dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .hi-dot.running  { background: var(--accent-a); box-shadow: 0 0 5px var(--accent-a); animation: pulse 1.5s infinite; }
+    .hi-dot.complete { background: var(--accent-b); }
+    .hi-dot.error    { background: var(--danger); }
+    .hi-dot.stopped  { background: var(--muted2); }
+
+    @keyframes pulse {
+      0%,100% { opacity: 1; }
+      50%      { opacity: 0.3; }
+    }
+
+    .hi-buckets {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--text);
+      flex: 1;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .hi-status-badge {
+      font-size: 0.62rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 1px 6px;
+      border-radius: 999px;
+      flex-shrink: 0;
+    }
+    .hi-status-badge.running  { background: rgba(59,130,246,0.15); color: var(--accent-a); }
+    .hi-status-badge.complete { background: rgba(16,185,129,0.15); color: var(--accent-b); }
+    .hi-status-badge.error    { background: rgba(239,68,68,0.15);  color: var(--danger); }
+    .hi-status-badge.stopped  { background: rgba(100,116,139,0.15); color: var(--muted2); }
+
+    .hi-hosts {
+      font-size: 0.68rem;
+      color: var(--muted);
+      margin-bottom: 0.45rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .hi-bar-track {
+      background: var(--bg);
+      border-radius: 999px;
+      height: 3px;
+      margin-bottom: 0.4rem;
+      overflow: hidden;
+    }
+    .hi-bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.5s ease;
+    }
+    .hi-bar-fill.running  { background: var(--accent-a); }
+    .hi-bar-fill.complete { background: var(--accent-b); }
+    .hi-bar-fill.error    { background: var(--danger); }
+    .hi-bar-fill.stopped  { background: var(--muted2); }
+
+    .hi-footer {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.67rem;
+      color: var(--muted);
+    }
+
+    /* ── Main Content ── */
+    .main {
+      flex: 1;
+      overflow-y: auto;
+      padding: 1.5rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+      scrollbar-width: thin;
+      scrollbar-color: var(--border2) transparent;
+    }
+    .main::-webkit-scrollbar { width: 4px; }
+    .main::-webkit-scrollbar-thumb { background: var(--border2); }
+
+    /* ── Progress Card ── */
+    .progress-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.4rem;
+    }
+    .progress-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 0.9rem;
+    }
+    .progress-label {
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--muted2);
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+    }
+    .progress-pct {
+      font-size: 1.6rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      color: var(--muted2);
+    }
+    .progress-pct.running  { color: #6366f1; }
+    .progress-pct.complete { color: var(--accent-b); }
+    .progress-pct.error    { color: var(--danger); }
+
+    .bar-track {
+      background: var(--bg);
+      border-radius: 999px;
+      height: 12px;
+      overflow: hidden;
+      margin-bottom: 1rem;
+      border: 1px solid var(--border);
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--grad);
+      width: 0%;
+      transition: width 0.35s ease;
+      position: relative;
+      overflow: hidden;
+    }
+    .bar-fill.active::after {
+      content: '';
+      position: absolute;
+      top: 0; left: -100%;
+      width: 60%;
+      height: 100%;
+      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.22), transparent);
+      animation: shimmer 1.8s infinite;
+    }
+    @keyframes shimmer { to { left: 200%; } }
+
+    .progress-stats {
+      display: flex;
+      gap: 1.5rem;
+      flex-wrap: wrap;
+      margin-bottom: 0.6rem;
+    }
+    .stat { display: flex; flex-direction: column; gap: 0.1rem; }
+    .stat-v {
+      font-size: 1.05rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    .stat-l {
+      font-size: 0.68rem;
+      color: var(--muted2);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .cur-file {
+      font-size: 0.72rem;
+      color: var(--muted);
+      font-family: 'SFMono-Regular', 'Consolas', monospace;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-height: 1.1em;
+    }
+
+    /* ── Cards Grid ── */
+    .cards-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1.1rem;
+    }
+    @media (max-width: 720px) { .cards-grid { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.3rem;
+    }
+    .card.source      { border-top: 2px solid var(--accent-a); }
+    .card.destination { border-top: 2px solid var(--accent-b); }
+
+    .card-title {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin-bottom: 1.1rem;
+      font-size: 0.88rem;
+      font-weight: 700;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+    .dot.a { background: var(--accent-a); box-shadow: 0 0 5px var(--accent-a); }
+    .dot.b { background: var(--accent-b); box-shadow: 0 0 5px var(--accent-b); }
+    .cbadge {
+      font-size: 0.62rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      padding: 1px 7px;
+      border-radius: 999px;
+    }
+    .cbadge.src  { background: rgba(59,130,246,0.12); color: var(--accent-a); }
+    .cbadge.dst  { background: rgba(16,185,129,0.12); color: var(--accent-b); }
+
+    .field { margin-bottom: 0.8rem; }
+    .field:last-child { margin-bottom: 0; }
+    label {
+      display: block;
+      font-size: 0.68rem;
+      color: var(--muted2);
+      margin-bottom: 0.3rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      font-weight: 600;
+    }
+    input {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border2);
+      border-radius: 8px;
+      padding: 0.55rem 0.75rem;
+      color: var(--text);
+      font-size: 0.86rem;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    input::placeholder { color: var(--muted); opacity: 0.5; }
+    input:focus { outline: none; border-color: #6366f1; box-shadow: 0 0 0 3px rgba(99,102,241,0.12); }
+    input:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    /* ── Action Row ── */
+    .action-row { display: flex; gap: 0.75rem; }
+
+    .btn {
+      padding: 0.75rem 1.2rem;
+      border: none;
+      border-radius: 10px;
+      font-size: 0.9rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: opacity 0.2s, transform 0.1s;
+      letter-spacing: 0.01em;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn:disabled { opacity: 0.38; cursor: not-allowed; transform: none; }
+
+    .btn-start {
+      flex: 1;
+      background: var(--grad);
+      color: white;
+    }
+    .btn-start:hover:not(:disabled) { opacity: 0.88; }
+
+    .btn-stop {
+      flex: 0 0 auto;
+      padding: 0.75rem 1.3rem;
+      background: rgba(239,68,68,0.1);
+      color: var(--danger);
+      border: 1px solid rgba(239,68,68,0.25);
+      display: none;
+    }
+    .btn-stop.visible { display: block; }
+    .btn-stop:hover:not(:disabled) { background: rgba(239,68,68,0.2); }
+
+    /* ── Log ── */
+    .log-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+    .log-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.65rem 1rem;
+      border-bottom: 1px solid var(--border);
+    }
+    .log-title {
+      font-size: 0.68rem;
+      font-weight: 700;
+      color: var(--muted2);
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+    }
+    .log-clear {
+      background: none; border: none;
+      color: var(--muted); font-size: 0.72rem;
+      cursor: pointer; padding: 2px 6px;
+      border-radius: 4px; transition: color 0.2s;
+    }
+    .log-clear:hover { color: var(--text); }
+
+    .log-body {
+      height: 150px;
+      overflow-y: auto;
+      padding: 0.65rem 1rem;
+      font-family: 'SFMono-Regular', 'Consolas', 'Menlo', monospace;
+      font-size: 0.75rem;
+      line-height: 1.75;
+      scrollbar-width: thin;
+      scrollbar-color: var(--border2) transparent;
+    }
+    .log-body::-webkit-scrollbar { width: 3px; }
+    .log-body::-webkit-scrollbar-thumb { background: var(--border2); }
+
+    .log-entry { display: flex; gap: 0.55rem; }
+    .log-ts    { color: var(--muted); flex-shrink: 0; }
+    .log-msg.info { color: #7c94b0; }
+    .log-msg.ok   { color: var(--accent-b); }
+    .log-msg.err  { color: var(--danger); }
+    .log-msg.warn { color: var(--warn); }
+    .log-msg.done { color: #a78bfa; font-weight: 700; }
+    .empty-log    { color: var(--muted); font-size: 0.78rem; padding: 1.5rem 0; text-align: center; }
+
+    /* ── Toast ── */
+    .toast {
+      position: fixed;
+      bottom: 1.5rem;
+      left: calc(var(--sidebar-w) + 50%);
+      transform: translateX(-50%) translateY(80px);
+      background: var(--surface2);
+      border: 1px solid var(--border2);
+      color: var(--text);
+      padding: 0.65rem 1.1rem;
+      border-radius: 10px;
+      font-size: 0.82rem;
+      font-weight: 500;
+      transition: transform 0.28s cubic-bezier(0.34,1.56,0.64,1);
+      z-index: 200;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+    .toast.show { transform: translateX(-50%) translateY(0); }
+
+    /* ── Responsive ── */
+    @media (max-width: 768px) {
+      .sidebar { display: none; }
+      .toast { left: 50%; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="topbar">
+    <div class="topbar-icon">📦</div>
+    <h1>Object Storage Migration</h1>
+    <span class="topbar-sub">S3-Compatible · MinIO · R2 · Wasabi &nbsp;·&nbsp; by <a href="https://deniprobow.com" target="_blank" style="color:inherit;text-decoration:none;opacity:0.7">DeniProbow</a></span>
+  </div>
+
+  <div class="app">
+
+    <!-- ── Sidebar ── -->
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <span class="sidebar-title">Migration History</span>
+        <span class="sidebar-badge" id="hist-count">0</span>
+      </div>
+      <div class="history-list" id="hist-list">
+        <div class="empty-history">
+          <div class="empty-history-icon">🗂</div>
+          No history yet.<br>Start your first migration!
+        </div>
+      </div>
+    </aside>
+
+    <!-- ── Main ── -->
+    <main class="main">
+
+      <!-- Progress -->
+      <div class="progress-card">
+        <div class="progress-head">
+          <span class="progress-label">Migration Progress</span>
+          <span class="progress-pct" id="pct">—</span>
+        </div>
+        <div class="bar-track">
+          <div class="bar-fill" id="bar"></div>
+        </div>
+        <div class="progress-stats">
+          <div class="stat">
+            <span class="stat-v" id="s-done">0</span>
+            <span class="stat-l">Migrated</span>
+          </div>
+          <div class="stat">
+            <span class="stat-v" id="s-total">—</span>
+            <span class="stat-l">Total Objects</span>
+          </div>
+          <div class="stat">
+            <span class="stat-v" id="s-remain">—</span>
+            <span class="stat-l">Remaining</span>
+          </div>
+          <div class="stat">
+            <span class="stat-v" id="s-err" style="color: var(--danger)">0</span>
+            <span class="stat-l">Error</span>
+          </div>
+        </div>
+        <div class="cur-file" id="cur-file"></div>
+      </div>
+
+      <!-- Storage Cards -->
+      <div class="cards-grid">
+        <div class="card source">
+          <div class="card-title">
+            <span class="dot a"></span> Source Storage (A)
+            <span class="cbadge src">Source</span>
+          </div>
+          <div class="field">
+            <label>Endpoint URL</label>
+            <input type="url" id="a-url" placeholder="https://s3.example.com" />
+          </div>
+          <div class="field">
+            <label>Bucket</label>
+            <input type="text" id="a-bucket" placeholder="source-bucket" />
+          </div>
+          <div class="field">
+            <label>Region</label>
+            <input type="text" id="a-region" placeholder="us-east-1" />
+          </div>
+          <div class="field">
+            <label>Access Key</label>
+            <input type="text" id="a-access" placeholder="AKIAIOSFODNN7EXAMPLE" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label>Secret Key</label>
+            <input type="password" id="a-secret" placeholder="••••••••••••••••" autocomplete="off" />
+          </div>
+        </div>
+
+        <div class="card destination">
+          <div class="card-title">
+            <span class="dot b"></span> Destination Storage (B)
+            <span class="cbadge dst">Destination</span>
+          </div>
+          <div class="field">
+            <label>Endpoint URL</label>
+            <input type="url" id="b-url" placeholder="https://s3.target.com" />
+          </div>
+          <div class="field">
+            <label>Bucket</label>
+            <input type="text" id="b-bucket" placeholder="destination-bucket" />
+          </div>
+          <div class="field">
+            <label>Region</label>
+            <input type="text" id="b-region" placeholder="us-east-1" />
+          </div>
+          <div class="field">
+            <label>Access Key</label>
+            <input type="text" id="b-access" placeholder="AKIAIOSFODNN7EXAMPLE" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label>Secret Key</label>
+            <input type="password" id="b-secret" placeholder="••••••••••••••••" autocomplete="off" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Actions -->
+      <div class="action-row">
+        <button class="btn btn-start" id="btn-start" onclick="startMigration()">
+          ▶&nbsp; Start Migration
+        </button>
+        <button class="btn btn-stop" id="btn-stop" onclick="stopMigration()">
+          ■&nbsp; Stop
+        </button>
+      </div>
+
+      <!-- Log -->
+      <div class="log-card">
+        <div class="log-header">
+          <span class="log-title">Activity Log</span>
+          <button class="log-clear" onclick="clearLog()">Clear</button>
+        </div>
+        <div class="log-body" id="log">
+          <div class="empty-log">No activity yet.</div>
+        </div>
+      </div>
+
+    </main>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    /* ── State ──────────────────────────────────────────────────── */
+    let evtSource   = null;
+    let errCount    = 0;
+    let stopped     = false;
+    let histPoll    = null;
+    let activeId    = null;
+    let selectedId  = null;
+
+    /* ── Init ───────────────────────────────────────────────────── */
+    loadHistory();
+    histPoll = setInterval(loadHistory, 4000);
+
+    /* ── History ────────────────────────────────────────────────── */
+    async function loadHistory() {
+      try {
+        const res = await fetch('/api/history');
+        if (!res.ok) return;
+        renderHistory(await res.json());
+      } catch { /* server might not be ready */ }
+    }
+
+    function renderHistory(items) {
+      const list = document.getElementById('hist-list');
+      document.getElementById('hist-count').textContent = items.length;
+
+      if (!items.length) {
+        list.innerHTML = `<div class="empty-history"><div class="empty-history-icon">🗂</div>No history yet.<br>Start your first migration!</div>`;
+        return;
+      }
+
+      list.innerHTML = items.map(item => {
+        const pct = item.total_objects > 0
+          ? Math.round((item.migrated_objects / item.total_objects) * 100) : 0;
+        const label = { running:'Running', complete:'Done', error:'Error', stopped:'Stopped' }[item.status] ?? item.status;
+        const sel = selectedId === item.id ? ' selected' : '';
+        return `
+          <div class="hi${sel}" data-id="${item.id}" onclick="clickHistory('${item.id}')">
+            <div class="hi-top">
+              <span class="hi-dot ${item.status}"></span>
+              <span class="hi-buckets">${esc(item.source_bucket)} → ${esc(item.dest_bucket)}</span>
+              <span class="hi-status-badge ${item.status}">${label}</span>
+            </div>
+            <div class="hi-hosts">${shortHost(item.source_url)} → ${shortHost(item.dest_url)}</div>
+            <div class="hi-bar-track">
+              <div class="hi-bar-fill ${item.status}" style="width:${pct}%"></div>
+            </div>
+            <div class="hi-footer">
+              <span>${item.migrated_objects.toLocaleString()}${item.total_objects > 0 ? ' / ' + item.total_objects.toLocaleString() : ''} obj · ${item.error_count > 0 ? item.error_count + ' err' : '0 err'}</span>
+              <span>${relTime(item.created_at)}</span>
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    async function clickHistory(id) {
+      selectedId = id;
+      // Highlight immediately
+      document.querySelectorAll('.hi').forEach(el =>
+        el.classList.toggle('selected', el.dataset.id === id)
+      );
+
+      // If it's the currently running migration, just highlight
+      if (id === activeId) {
+        showToast('Migration is currently running');
+        return;
+      }
+
+      try {
+        const res = await fetch(`/api/history/${id}`);
+        if (!res.ok) return;
+        const item = await res.json();
+
+        // Fill form (omit secret keys)
+        setField('a-url',    item.source_url);
+        setField('a-bucket', item.source_bucket);
+        setField('a-region', item.source_region ?? '');
+        setField('a-access', item.source_access_key);
+        setField('a-secret', '');
+        setField('b-url',    item.dest_url);
+        setField('b-bucket', item.dest_bucket);
+        setField('b-region', item.dest_region ?? '');
+        setField('b-access', item.dest_access_key);
+        setField('b-secret', '');
+
+        showToast(`✓ Config loaded — ${item.source_bucket} → ${item.dest_bucket} (re-enter Secret Keys)`);
+      } catch { showToast('Failed to load config'); }
+    }
+
+    function setField(id, val) {
+      const el = document.getElementById(id);
+      if (el && !el.disabled) el.value = val;
+    }
+
+    /* ── Migration ──────────────────────────────────────────────── */
+    function inputs() {
+      return {
+        source: {
+          url:        v('a-url'),
+          bucket:     v('a-bucket'),
+          region:     v('a-region') || null,
+          access_key: v('a-access'),
+          secret_key: v('a-secret'),
+        },
+        destination: {
+          url:        v('b-url'),
+          bucket:     v('b-bucket'),
+          region:     v('b-region') || null,
+          access_key: v('b-access'),
+          secret_key: v('b-secret'),
+        },
+      };
+    }
+
+    function v(id) { return document.getElementById(id).value.trim(); }
+
+    function validate(data) {
+      const req = [
+        [data.source.url,              'Source URL'],
+        [data.source.bucket,           'Source Bucket'],
+        [data.source.access_key,       'Source Access Key'],
+        [data.source.secret_key,       'Source Secret Key'],
+        [data.destination.url,         'Destination URL'],
+        [data.destination.bucket,      'Destination Bucket'],
+        [data.destination.access_key,  'Destination Access Key'],
+        [data.destination.secret_key,  'Destination Secret Key'],
+      ];
+      for (const [val, name] of req) {
+        if (!val) return `"${name}" is required`;
+      }
+      return null;
+    }
+
+    function setRunning(on) {
+      document.querySelectorAll('input').forEach(i => i.disabled = on);
+      document.getElementById('btn-start').disabled = on;
+      document.getElementById('btn-stop').classList.toggle('visible', on);
+    }
+
+    function resetProgress() {
+      document.getElementById('pct').textContent = '0%';
+      document.getElementById('pct').className   = 'progress-pct running';
+      document.getElementById('bar').style.width = '0%';
+      document.getElementById('bar').className   = 'bar-fill active';
+      document.getElementById('cur-file').textContent = '';
+      document.getElementById('s-done').textContent   = '0';
+      document.getElementById('s-total').textContent  = '—';
+      document.getElementById('s-remain').textContent = '—';
+      document.getElementById('s-err').textContent    = '0';
+    }
+
+    async function startMigration() {
+      const data = inputs();
+      const err = validate(data);
+      if (err) { log('Validation: ' + err, 'err'); return; }
+
+      stopped   = false;
+      errCount  = 0;
+      setRunning(true);
+      resetProgress();
+
+      log(`Starting → ${data.source.bucket} ➜ ${data.destination.bucket}`, 'info');
+
+      let res;
+      try {
+        res = await fetch('/api/migrate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data),
+        });
+      } catch (e) {
+        log('Failed to reach server: ' + e.message, 'err');
+        setRunning(false); return;
+      }
+
+      if (!res.ok) {
+        log('Server error: ' + await res.text(), 'err');
+
+        setRunning(false); return;
+      }
+
+      const { id } = await res.json();
+      activeId   = id;
+      selectedId = id;
+      log(`Migration ID: ${id}`, 'info');
+
+      // Refresh sidebar immediately
+      loadHistory();
+
+      if (evtSource) evtSource.close();
+      evtSource = new EventSource(`/api/progress/${id}`);
+
+      evtSource.onmessage = e => {
+        if (stopped) return;
+        const ev = JSON.parse(e.data);
+        handleEvent(ev);
+      };
+
+      evtSource.onerror = () => {
+        if (!stopped) log('SSE connection lost', 'warn');
+        evtSource.close();
+        setRunning(false);
+        loadHistory();
+      };
+    }
+
+    function handleEvent(ev) {
+      if (ev.status === 'running') {
+        updateProgress(ev.current, ev.total, 'running');
+        document.getElementById('cur-file').textContent = '↳ ' + ev.current_file;
+
+        if (ev.current === 1)
+          log(`Total: ${ev.total.toLocaleString()} objects found`, 'info');
+
+        if (ev.error) {
+          errCount++;
+          document.getElementById('s-err').textContent = errCount;
+          log(`[${ev.current}/${ev.total}] ERR ${ev.error}`, 'err');
+        } else {
+          log(`[${ev.current}/${ev.total}] ✓ ${ev.current_file}`, 'ok');
+        }
+      } else if (ev.status === 'complete') {
+        updateProgress(ev.total, ev.total, 'complete');
+        document.getElementById('cur-file').textContent = '';
+        log(`Done! ${ev.total.toLocaleString()} objects — ${errCount} error(s)`, 'done');
+        evtSource.close();
+        setRunning(false);
+        loadHistory();
+        activeId = null;
+      } else if (ev.status === 'error') {
+        errCount++;
+        document.getElementById('s-err').textContent = errCount;
+        log(`[Fatal] ${ev.error ?? 'Unknown error'}`, 'err');
+        updateProgress(ev.current, ev.total, 'error');
+        evtSource.close();
+        setRunning(false);
+        loadHistory();
+        activeId = null;
+      }
+    }
+
+    function updateProgress(current, total, status) {
+      const pct = total > 0 ? Math.round((current / total) * 100) : 0;
+      document.getElementById('bar').style.width = pct + '%';
+      document.getElementById('pct').textContent = pct + '%';
+      document.getElementById('pct').className   = 'progress-pct ' + status;
+
+      const isActive = status === 'running';
+      document.getElementById('bar').className = 'bar-fill' + (isActive ? ' active' : '');
+
+      document.getElementById('s-done').textContent   = current.toLocaleString();
+      document.getElementById('s-total').textContent  = total > 0 ? total.toLocaleString() : '—';
+      document.getElementById('s-remain').textContent = total > 0 ? (total - current).toLocaleString() : '—';
+    }
+
+    function stopMigration() {
+      stopped = true;
+      if (evtSource) { evtSource.close(); evtSource = null; }
+      log('Stopped by user', 'warn');
+      document.getElementById('cur-file').textContent = '';
+      document.getElementById('pct').className = 'progress-pct';
+      document.getElementById('bar').classList.remove('active');
+      setRunning(false);
+      loadHistory();
+      activeId = null;
+    }
+
+    /* ── Log ────────────────────────────────────────────────────── */
+    function log(msg, type = 'info') {
+      const el = document.getElementById('log');
+      el.querySelector('.empty-log')?.remove();
+      const ts = new Date().toTimeString().slice(0, 8);
+      const row = document.createElement('div');
+      row.className = 'log-entry';
+      row.innerHTML = `<span class="log-ts">${ts}</span><span class="log-msg ${type}">${esc(msg)}</span>`;
+      el.appendChild(row);
+      el.scrollTop = el.scrollHeight;
+    }
+
+    function clearLog() {
+      document.getElementById('log').innerHTML = '<div class="empty-log">Log cleared.</div>';
+    }
+
+    /* ── Toast ──────────────────────────────────────────────────── */
+    let toastTimer = null;
+    function showToast(msg, ms = 3200) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.classList.remove('show'), ms);
+    }
+
+    /* ── Helpers ────────────────────────────────────────────────── */
+    function esc(s) {
+      return String(s)
+        .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+        .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    function shortHost(url) {
+      try { return new URL(url).hostname; } catch { return url; }
+    }
+
+    function relTime(iso) {
+      const s = Math.floor((Date.now() - new Date(iso)) / 1000);
+      if (s < 60)   return 'just now';
+      if (s < 3600) return `${Math.floor(s/60)}m ago`;
+      if (s < 86400)return `${Math.floor(s/3600)}h ago`;
+      return `${Math.floor(s/86400)}d ago`;
+    }
+  </script>
+</body>
+</html>
